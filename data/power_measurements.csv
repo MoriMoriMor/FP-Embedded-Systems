@@ -1,0 +1,4 @@
+phase,current_ma,duration_ms,multimeter_range,notes
+active_boot_and_ping,34.30,170.38,DCA 200m,CPU 80 MHz + 5x ping HC-SR04 + median filter + Serial (Wi-Fi/BT OFF)
+light_sleep,5.05,240.65,DCA 20m,4x jeda wajib ~60 ms antar-ping (esp_light_sleep_start)
+deep_sleep,3.10,120000.00,DCA 20m,Jeda antar-siklus 2 menit (esp_deep_sleep_start + DevKit & HC-SR04 idle)

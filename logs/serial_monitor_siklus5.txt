@@ -1,0 +1,23 @@
+==================================================
+  NODE LEVEL AIR TANDON (Alt. C) | Siklus #5
+  CPU: 80 MHz | Sumber Bangun: TIMER (Bangun dari Deep-Sleep)
+==================================================
+  Ping 1/5 : ECHO =     0 us | [INVALID / TIMEOUT]
+  Ping 2/5 : ECHO = 11266 us | Jarak = 193.21 cm [OK]
+  Ping 3/5 : ECHO = 11271 us | Jarak = 193.30 cm [OK]
+  Ping 4/5 : ECHO =   650 us | Jarak =  11.15 cm [OK]
+  Ping 5/5 : ECHO = 11272 us | Jarak = 193.31 cm [OK]
+--------------------------------------------------
+  Sampel Valid   : 4 / 5
+  Jarak Median   : 193.25 cm (dari sensor ke permukaan air)
+  Tinggi Air     : 0.00 cm / 90.0 cm
+  Persentase Isi : 0.0 %
+  Status Tandon  : KRITIS / HAMPIR KOSONG
+  Perubahan      : +0.00 cm sejak siklus lalu
+--------------------------------------------------
+  Durasi Aktif (di setup)      : 156.35 ms
+  Total Aktif (termasuk boot)  : 170.38 ms
+  Durasi Fase Light-Sleep      : 240.65 ms (4 x 60 ms)
+  Durasi Fase Deep-Sleep       : 120 s (2 menit)
+  >> Masuk Deep-Sleep 2 menit sekarang...
+==================================================

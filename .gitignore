@@ -1,0 +1,17 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Arduino / Build artifacts
+build/
+*.bin
+*.elf
+*.map
