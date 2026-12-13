@@ -222,7 +222,7 @@ Seluruh angka di bawah diverifikasi menggunakan [`scripts/hitung_baterai.py`](sc
 2. Lepas kabel USB, hubungkan sumber `5 V` melalui multimeter secara seri, dan amati penanda kedipan LED onboard (`GPIO 2`):
    - **1 kedipan** → diam `5 detik` → baca arus **Aktif** (`DCA 200m`)
    - **2 kedipan** → diam `5 detik` → baca arus **Light-Sleep** (`DCA 20m`)
-   - **3 kedipan** → diam `5 detik` → baca arus **Deep-Sleep** (`DCA 20m`)
+   - **3 kedipan** → diam `5 detik` → baca arus **Deep-Sleep** (`DCA 20memter`)
 
 ### 3. Jalankan Skrip Verifikasi Data & Umur Baterai
 ```bash
