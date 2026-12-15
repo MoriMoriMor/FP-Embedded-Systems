@@ -1,8 +1,9 @@
 # Node Sensor Level Air Tandon Hemat Energi (ESP32 + HC-SR04)
 
 > **Tugas Final Sistem Tertanam — Node Sensor Hemat Energi (Alternatif C: Level Air Tandon)**  
+> **Penulis:** Yoga Andreas Hutajulu (`5024241021`) — Departemen Teknik Komputer, Institut Teknologi Sepuluh Nopember  
 > **Platform:** ESP32 DevKit (`Arduino-ESP32 Core 3.x`) • **Sensor:** Ultrasonik HC-SR04 (`Pulsa ECHO + Hardware Timer 1 MHz`)  
-> **Video Demo:** [Tonton Video Demo di Google Drive](https://drive.google.com/file/d/1JaNgjt7N3I0ANJljkg9jJiGPbEyBuSMv/view?usp=sharing)
+> **Video Demo:** [Tonton Video Demo di Google Drive](https://drive.google.com/file/d/1JaNgjt7N3I0ANJljkg9jJiGPbEyBuSMv/view?usp=sharing) • **Makalah IEEE:** [PDF](paper/makalah_ieee.pdf) | [Word (.docx)](paper/makalah_ieee.docx) | [LaTeX (.tex)](paper/makalah_ieee.tex)
 
 Node sensor level air tandon berbasis **ESP32 (Arduino-ESP32 Core 3.x)** dan sensor ultrasonik **HC-SR04** yang memadukan **Deep-Sleep (2 menit)** dan **Light-Sleep (±60 ms antar-ping)** untuk menekan konsumsi daya, dilengkapi pengukuran pulsa `ECHO` berbasis **Hardware Timer (`gptimer`)**, **filter median 5 sampel**, pengukuran arus tiap fase dengan multimeter digital seri, serta perhitungan umur baterai **2000 mAh**.
 
@@ -19,8 +20,16 @@ FP-Embedded-Systems/
 │   └── power_measurements.csv             # Dataset arus & durasi aktual tiap fase
 ├── logs/
 │   └── serial_monitor_siklus5.txt         # Arsip output asli Serial Monitor (Siklus #5)
+├── paper/
+│   ├── makalah_ieee.pdf                   # Makalah format IEEE 2-kolom siap cetak/kumpul
+│   ├── makalah_ieee.docx                  # Makalah format IEEE versi Microsoft Word (editable)
+│   ├── makalah_ieee.tex                   # Source LaTeX IEEEtran (siap kompilasi/Overleaf)
+│   ├── fig_arsitektur_siklus.png          # Gambar 2: Diagram blok perangkat keras & siklus tidur
+│   └── fig_analisis_daya.png              # Gambar 3: Grafik perbandingan arus & umur baterai
 ├── scripts/
-│   └── hitung_baterai.py                  # Skrip verifikasi filter median & perhitungan umur baterai 2000 mAh
+│   ├── hitung_baterai.py                  # Skrip verifikasi filter median & perhitungan umur baterai 2000 mAh
+│   ├── generate_figures.py                # Skrip pembangkit grafik & diagram resolusi 300 DPI
+│   └── generate_ieee_docx.py              # Skrip pembangkit dokumen Word format IEEE
 └── src/
     ├── level_air_tandon/
     │   └── level_air_tandon.ino           # Source code utama / produksi (Alternatif C: 60 ms Light-Sleep, 2 menit Deep-Sleep)
@@ -222,7 +231,7 @@ Seluruh angka di bawah diverifikasi menggunakan [`scripts/hitung_baterai.py`](sc
 2. Lepas kabel USB, hubungkan sumber `5 V` melalui multimeter secara seri, dan amati penanda kedipan LED onboard (`GPIO 2`):
    - **1 kedipan** → diam `5 detik` → baca arus **Aktif** (`DCA 200m`)
    - **2 kedipan** → diam `5 detik` → baca arus **Light-Sleep** (`DCA 20m`)
-   - **3 kedipan** → diam `5 detik` → baca arus **Deep-Sleep** (`DCA 20memter`)
+   - **3 kedipan** → diam `5 detik` → baca arus **Deep-Sleep** (`DCA 20m`)
 
 ### 3. Jalankan Skrip Verifikasi Data & Umur Baterai
 ```bash

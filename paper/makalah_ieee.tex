@@ -1,0 +1,269 @@
+\documentclass[conference,a4paper]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[indonesian]{babel}
+\usepackage{mathptmx}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{flushend}
+
+% Penyesuaian label IEEE ke Bahasa Indonesia
+\addto\captionsindonesian{%
+  \renewcommand{\abstractname}{Abstrak}%
+  \renewcommand{\figurename}{Gambar}%
+  \renewcommand{\tablename}{TABEL}%
+  \renewcommand{\refname}{Referensi}%
+}
+\renewcommand{\IEEEkeywordsname}{Kata Kunci}
+
+\begin{document}
+
+\title{Perancangan Node Sensor Level Air Tandon Hemat Energi Berbasis ESP32 dan HC-SR04 dengan Kombinasi Light-Sleep dan Deep-Sleep}
+
+\author{\IEEEauthorblockN{Yoga Andreas Hutajulu}
+\IEEEauthorblockA{NRP 5024241021, Departemen Teknik Komputer\\
+Institut Teknologi Sepuluh Nopember\\
+Surabaya, Indonesia}}
+
+\maketitle
+
+\begin{abstract}
+Pemantauan ketinggian air tandon bertenaga baterai menuntut pengelolaan daya yang ketat karena perubahan permukaan air berlangsung lambat dalam skala menit hingga jam. Makalah ini memaparkan perancangan dan pengujian node sensor level air tandon berbasis ESP32 DevKit (\textit{Arduino-ESP32 Core 3.x}) serta sensor ultrasonik HC-SR04. Pengukuran lebar pulsa \textit{ECHO} memanfaatkan \textit{hardware timer} 1~MHz (\texttt{gptimer}) bersama interupsi tepi naik-turun GPIO dan batas waktu \textit{one-shot} 30~ms. Dalam satu siklus, mikrokontroler mengambil lima sampel ping yang disaring menggunakan filter median, memanfaatkan mode \textit{light-sleep} selama 60~ms pada jeda wajib antar-ping, lalu masuk ke mode \textit{deep-sleep} selama 120~detik dengan penyimpanan status siklus pada memori RTC. Frekuensi CPU diturunkan menjadi 80~MHz dengan modul Wi-Fi dan Bluetooth nonaktif. Pada pengujian Siklus~\#5, filter median mempertahankan pembacaan jarak di 193,25~cm meskipun ping pertama mengalami \textit{timeout} dan ping keempat memunculkan anomali 11,15~cm. Pengukuran arus seri menggunakan multimeter digital DT-830B pada suplai 5,0~V mencatat 34,30~mA pada fase aktif (170,38~ms), 5,05~mA pada \textit{light-sleep} (240,65~ms), dan 3,10~mA pada \textit{deep-sleep} (120~s). Arus rata-rata siklus turun menjadi 3,148~mA atau hemat 90,82\% dibanding operasi aktif terus-menerus, sehingga estimasi umur baterai 2000~mAh meningkat dari 58,3~jam (2,4~hari) menjadi 635,3~jam (26,5~hari) ideal dan 508,3~jam (21,2~hari) pada kapasitas efektif 80\%.
+\end{abstract}
+
+\begin{IEEEkeywords}
+ESP32, HC-SR04, \textit{light-sleep}, \textit{deep-sleep}, \textit{hardware timer}, hemat energi, level air tandon.
+\end{IEEEkeywords}
+
+\section{Pendahuluan}
+Tandon air rumah tangga dan gedung umumnya terpasang di atap atau menara yang jauh dari stopkontak listrik. Pengoperasian node pemantau ketinggian air dengan baterai membuat konsumsi arus menjadi batasan utama perancangan. Mikrokontroler ESP32 yang dibiarkan aktif terus-menerus menarik arus puluhan miliampere, sehingga baterai berkapasitas 2000~mAh habis dalam waktu dua hingga tiga hari.
+
+Karakteristik ketinggian air di dalam tandon berubah lambat. Pengambilan data setiap dua menit sudah mencukupi untuk memantau pengisian maupun pemakaian air. Kondisi ini memberi ruang bagi mikrokontroler untuk mematikan sebagian besar rangkaian internal selama jeda antar-pengukuran melalui mode \textit{deep-sleep}~\cite{esp32ds}.
+
+Sensor ultrasonik HC-SR04 bekerja dengan memancarkan gelombang 40~kHz dan menghasilkan pulsa \textit{ECHO} yang lebarnya sebanding dengan waktu tempuh pantulan~\cite{hcsr04}. Di lapangan, permukaan air dapat beriak dan memicu pantulan palsu sesaat. Pengambilan beberapa ping berturut-turut yang diolah dengan filter median mampu menolak pencilan tersebut. Namun, lembar data HC-SR04 mewajibkan jeda minimal 60~ms antar-trigger agar sisa gema dari ping sebelumnya meredam dan tidak mengganggu pengukuran berikutnya~\cite{hcsr04}.
+
+Menunggu jeda 60~ms dengan fungsi \texttt{delay()} membuat CPU tetap aktif dengan arus penuh. Sebaliknya, penggunaan \textit{deep-sleep} pada jeda 60~ms tidak tepat karena proses \textit{cold boot} ESP32 memakan waktu ratusan milidetik dan menghapus isi RAM utama, termasuk larik sampel ping yang sedang dikumpulkan. Mode \textit{light-sleep} menjawab kendala ini karena menghentikan clock CPU dengan waktu bangun di bawah 3~ms sambil mempertahankan seluruh variabel di RAM~\cite{esp32ds}.
+
+Makalah ini menguraikan perancangan perangkat keras, implementasi perangkat lunak pada \textit{Arduino-ESP32 Core 3.x}, pengukuran arus aktual pada setiap fase kerja, serta analisis umur baterai 2000~mAh untuk node pemantau level air tandon.
+
+\section{Perancangan Sistem}
+
+\subsection{Arsitektur Perangkat Keras}
+Node sensor tersusun atas ESP32 DevKit, sensor ultrasonik HC-SR04, dan rangkaian pembagi tegangan pada jalur \textit{ECHO}. HC-SR04 beroperasi pada tegangan 5,0~V dan menghasilkan logika \textit{HIGH} 5~V pada pin \textit{ECHO}, sedangkan batas tegangan pin GPIO ESP32 adalah 3,6~V~\cite{esp32ds}. Resistor metal film $R_1 = 1\text{~k}\Omega$ dan $R_2 = 2\text{~k}\Omega$ dipasang seri dari pin \textit{ECHO} ke \textit{ground} dengan titik tengah dihubungkan ke \texttt{GPIO~27}, sehingga tegangan masukan turun menjadi:
+\begin{equation}
+V_{\text{GPIO}} = 5{,}0 \times \frac{R_2}{R_1 + R_2} = 5{,}0 \times \frac{2}{1 + 2} = 3{,}33\text{~V}.
+\label{eq:divider}
+\end{equation}
+Pin \textit{TRIG} dihubungkan langsung ke \texttt{GPIO~26} karena ambang logika \textit{HIGH} masukan TTL HC-SR04 masih menerima sinyal 3,3~V. Pemetaan lengkap koneksi pin dicantumkan pada Tabel~\ref{tab:wiring}.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{4pt}
+\caption{Pemetaan Koneksi Pin Perangkat Keras}
+\label{tab:wiring}
+\centering
+\begin{tabular}{@{}p{2.2cm}p{2.15cm}p{3.5cm}@{}}
+\toprule
+\textbf{Pin / Modul} & \textbf{Koneksi ESP32} & \textbf{Keterangan} \\
+\midrule
+Step-Down \texttt{OUT+} (5,0~V) & \texttt{VIN} (5V) \& \texttt{VCC} HC-SR04 & Multimeter dipasang seri sebelum cabang \texttt{VIN} + \texttt{VCC} \\
+Step-Down \texttt{OUT-} & \texttt{GND} \& \texttt{GND} HC-SR04 & \textit{Common ground} seluruh rangkaian \\
+\texttt{TRIG} HC-SR04 & \texttt{GPIO 26} & Langsung (pulsa pemicu 10~$\mu$s) \\
+\texttt{ECHO} HC-SR04 & \texttt{GPIO 27} & Pembagi tegangan $1\text{~k}\Omega$ dan $2\text{~k}\Omega$ (5~V $\rightarrow$ 3,33~V) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Catu daya pengujian menggunakan dua sel baterai Li-Ion 18650 tersusun seri (7,4--8,4~V) yang diturunkan ke 5,0~V memakai modul \textit{step-down} LM2596. Pada saat pengukuran arus, kabel USB ke komputer dilepas agar tidak ada arus yang mengalir melalui jalur USB. Multimeter digital DT-830B dihubungkan seri antara keluaran positif LM2596 dan cabang \texttt{VIN} ESP32 bersama \texttt{VCC} HC-SR04. Dokumentasi perakitan di breadboard tampak pada Gambar~\ref{fig:foto}, sedangkan diagram blok perangkat keras dan alur siklus kerja diperlihatkan pada Gambar~\ref{fig:arsitektur}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{../assets/rangkaian_level_air.jpeg}
+\caption{Dokumentasi perakitan node ESP32 DevKit, HC-SR04, pembagi tegangan $1\text{~k}\Omega$/$2\text{~k}\Omega$, baterai Li-Ion 18650 2S dengan \textit{step-down} LM2596, dan pengukuran arus seri pada multimeter digital DT-830B.}
+\label{fig:foto}
+\end{figure}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.96\textwidth]{fig_arsitektur_siklus.png}
+\caption{Rancangan sistem node sensor level air tandon: (a) arsitektur perangkat keras beserta titik pemasangan multimeter seri pada rel 5,0~V, dan (b) alur transisi mode aktif, \textit{light-sleep} 60~ms antar-ping, serta \textit{deep-sleep} 120~detik antar-siklus.}
+\label{fig:arsitektur}
+\end{figure*}
+
+\subsection{Strategi Manajemen Daya}
+Penghematan daya dirancang berlapis sesuai kebutuhan waktu tiap operasi:
+\begin{enumerate}
+\item \textbf{Penurunan clock dan penonaktifan radio:} Frekuensi CPU diatur ke 80~MHz melalui \texttt{setCpuFrequencyMhz(80)} sebelum inisialisasi UART dan \textit{timer}. Pustaka Wi-Fi dan Bluetooth tidak dipanggil sama sekali sehingga subsistem RF tetap padam sejak awal boot.
+\item \textbf{Mode \textit{light-sleep} (60~ms antar-ping):} Dalam satu siklus diambil lima ping, sehingga terdapat empat jeda wajib 60~ms (total sekitar 240~ms). Memasuki \texttt{esp\_light\_sleep\_start()} pada empat jeda ini memutus clock CPU sambil menjaga array sampel di RAM tetap utuh. Jeda 60~ms tidak ditambahkan setelah ping kelima karena sistem langsung beralih ke \textit{deep-sleep}.
+\item \textbf{Mode \textit{deep-sleep} (120~detik antar-siklus):} Setelah perhitungan level air selesai, ESP32 memanggil \texttt{esp\_deep\_sleep\_start()} dengan sumber bangun \textit{RTC timer}. Tiga variabel ringkas (\texttt{bootCount}, \texttt{hasLastReading}, dan \texttt{lastWaterHeightCm}) disimpan menggunakan atribut \texttt{RTC\_DATA\_ATTR} agar nilai siklus sebelumnya tetap terbaca saat bangun kembali.
+\item \textbf{Opsi \textit{power-gating} sensor:} Perangkat lunak turut menyediakan makro kompilasi \texttt{USE\_POWER\_GATING} pada \texttt{GPIO~25} dengan penguncian status pin (\texttt{gpio\_hold\_en}) bagi pengembangan lanjutan yang menambahkan saklar MOSFET eksternal untuk memutus suplai 5~V HC-SR04 selama \textit{deep-sleep}.
+\end{enumerate}
+
+\section{Implementasi Perangkat Lunak}
+
+\subsection{Pengukuran Pulsa ECHO dengan Hardware Timer Core 3.x}
+Versi \textit{Arduino-ESP32 Core 3.x} memindahkan implementasi \textit{hardware timer} ke driver \texttt{gptimer} ESP-IDF~5.x dengan antarmuka fungsi baru~\cite{arduino3x}. Pemanggilan \texttt{timerBegin(1000000)} mengalokasikan \textit{timer} beresolusi 1~$\mu$s per \textit{tick} dan langsung mengaktifkan penghitung. Fungsi \texttt{measureEchoPulseUs()} segera memanggil \texttt{timerStop()} sebelum memasang ISR batas waktu (\texttt{timerAttachInterrupt}), mengatur ulang nilai penghitung ke nol (\texttt{timerWrite}), dan mengaktifkan alarm \textit{one-shot} 30.000~$\mu$s melalui \texttt{timerAlarm(echoTimer, 30000, false, 0)}.
+
+Batas waktu 30~ms setara jarak sekitar 514~cm, melampaui jangkauan maksimum HC-SR04 sebesar 400~cm. Tepi naik dan tepi turun sinyal pada \texttt{GPIO~27} ditangani ISR \texttt{onEchoChange()} ber-atribut \texttt{IRAM\_ATTR} yang membaca langsung \texttt{timerRead(echoTimer)}. Setelah satu ping selesai atau mencapai \textit{timeout}, interupsi GPIO dilepas dan \texttt{timerEnd()} dipanggil. Penutupan \texttt{gptimer} sebelum masuk \textit{light-sleep} mencegah terkuncinya manajemen daya APB maupun kerusakan register \textit{timer} saat bangun~\cite{arduino3x}.
+
+Durasi pulsa $t_{\text{ECHO}}$ ($\mu$s) dikonversi menjadi jarak $d$ (cm) memakai kecepatan rambat bunyi di udara $0{,}0343\text{~cm}/\mu\text{s}$:
+\begin{equation}
+d = \frac{t_{\text{ECHO}} \times 0{,}0343}{2}.
+\label{eq:distance}
+\end{equation}
+Sampel yang berada di rentang sah HC-SR04 (2--400~cm) diurutkan dengan \textit{insertion sort} lalu diambil nilai tengahnya ($d_{\text{median}}$). Tinggi air $h_{\text{air}}$ dan persentase isi $P$ dihitung terhadap tinggi tandon $H_{\text{tandon}} = 100\text{~cm}$ dan zona mati sensor $H_{\text{offset}} = 10\text{~cm}$ ($H_{\text{maks}} = 90\text{~cm}$):
+\begin{equation}
+\begin{aligned}
+h_{\text{air}} &= \min\!\big(\max(H_{\text{tandon}} - d_{\text{median}},\ 0),\ H_{\text{maks}}\big), \\
+P &= \frac{h_{\text{air}}}{H_{\text{maks}}} \times 100\%.
+\end{aligned}
+\label{eq:level}
+\end{equation}
+Status tandon dikelompokkan menjadi \textit{PENUH} ($P \ge 80\%$), \textit{NORMAL} ($30\% \le P < 80\%$), \textit{RENDAH} ($10\% \le P < 30\%$), dan \textit{KRITIS / HAMPIR KOSONG} ($P < 10\%$).
+
+\subsection{Pemisahan Kode Produksi dan Prosedur Pengukuran Arus}
+Kode sumber pada repositori proyek~\cite{repo} dipisahkan menjadi dua berkas sketch agar kode utama tetap ringkas:
+\begin{itemize}
+\item \path{src/level_air_tandon/level_air_tandon.ino}: kode produksi sesuai spesifikasi tugas (\textit{light-sleep} 60~ms, \textit{deep-sleep} 120~detik), dilengkapi pencatatan durasi aktual setiap fase menggunakan \texttt{esp\_timer\_get\_time()}.
+\item \path{src/demo_ukur_arus/demo_ukur_arus.ino}: kode pengujian arus yang menahan fase aktif, \textit{light-sleep}, dan \textit{deep-sleep} masing-masing selama 5~detik secara berurutan.
+\end{itemize}
+
+Pemisahan ini diperlukan karena fase aktif (170,38~ms) dan jeda \textit{light-sleep} (60~ms) jauh lebih cepat daripada waktu stabilisasi pembacaan multimeter digital (1--2~detik). Pada sketch pengujian, LED bawaan papan (\texttt{GPIO~2}) berkedip 1~kali sebelum fase aktif, 2~kali sebelum \textit{light-sleep}, dan 3~kali sebelum \textit{deep-sleep}. Selama jendela 5~detik tiap fase berlangsung, LED selalu dipadamkan agar arus LED tidak ikut terbaca multimeter. Skala \texttt{DCA~200m} dipakai untuk mengukur fase aktif karena arus melebihi 20~mA (skala \texttt{DCA~20m} menampilkan indikator \textit{over-range} ``1''), sedangkan skala \texttt{DCA~20m} digunakan pada fase \textit{light-sleep} dan \textit{deep-sleep} untuk memperoleh resolusi dua angka desimal.
+
+\section{Hasil Pengujian dan Analisis}
+
+\subsection{Pengujian Pembacaan Sensor dan Evaluasi Filter Median}
+Pengujian fungsi dilakukan pada mode produksi hingga mencapai beberapa siklus bangun otomatis dari \textit{deep-sleep}. Tabel~\ref{tab:siklus5} menyajikan rekaman lengkap lima ping dari Serial Monitor pada Siklus~\#5 (sumber bangun \texttt{ESP\_SLEEP\_WAKEUP\_TIMER}, CPU 80~MHz).
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{5pt}
+\caption{Rekaman Hasil Lima Ping Sensor pada Siklus \#5}
+\label{tab:siklus5}
+\centering
+\begin{tabular}{@{}cccc@{}}
+\toprule
+\textbf{Ping} & \textbf{Pulsa ECHO ($\mu$s)} & \textbf{Jarak (cm)} & \textbf{Status} \\
+\midrule
+1/5 & 0 & 0,00 & \textit{Invalid / Timeout} \\
+2/5 & 11.266 & 193,21 & Valid \\
+3/5 & 11.271 & 193,30 & Valid \\
+4/5 & 650 & 11,15 & Valid (Anomali) \\
+5/5 & 11.272 & 193,31 & Valid \\
+\midrule
+\multicolumn{4}{@{}c@{}}{\footnotesize \textbf{Median (4 valid):} 193,25~cm \quad|\quad \textbf{Rata-rata:} 147,74~cm} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table*}[!t]
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{6pt}
+\caption{Hasil Pengukuran Arus Tiap Fase, Durasi Aktual Siklus \#5, dan Distribusi Muatan Listrik}
+\label{tab:arus}
+\centering
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Fase Operasi} & \shortstack{\textbf{Skala}\\\textbf{Meter}} & \shortstack{\textbf{Arus $I$}\\\textbf{(mA)}} & \shortstack{\textbf{Selisih vs}\\\textbf{Aktif}} & \shortstack{\textbf{Durasi $t$}\\\textbf{(ms)}} & \shortstack{\textbf{Muatan $Q$}\\\textbf{(mA$\cdot$s)}} & \shortstack{\textbf{Porsi}\\\textbf{Energi}} \\
+\midrule
+1. Aktif (Boot + 80~MHz + 5$\times$ ping + Serial) & \texttt{DCA 200m} & 34,30 & -- & 170,38 & 5,8440 & 1,54\% \\
+2. \textit{Light-Sleep} (4$\times$ jeda 60~ms antar-ping) & \texttt{DCA 20m} & 5,05 & $-$85,3\% & 240,65 & 1,2153 & 0,32\% \\
+3. \textit{Deep-Sleep} (Jeda 2~menit antar-siklus) & \texttt{DCA 20m} & 3,10 & $-$91,0\% & 120.000,00 & 372,0000 & 98,14\% \\
+\midrule
+\textbf{Total 1 Siklus} & -- & -- & -- & \textbf{120.411,03} & \textbf{379,0593} & \textbf{100,00\%} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig_analisis_daya.png}
+\caption{Evaluasi daya node sensor: (a) arus konsumsi terukur pada tiap fase kerja beserta arus rata-rata siklus, dan (b) perbandingan estimasi umur baterai 2000~mAh (kapasitas ideal 100\% dan efektif 80\%) antar-skenario manajemen daya.}
+\label{fig:daya}
+\end{figure*}
+
+Data pada Tabel~\ref{tab:siklus5} memperlihatkan dua kejadian nyata yang lazim ditemui pada sensor ultrasonik. Pertama, ping ke-1 tidak menerima pantulan balik (\texttt{ECHO = 0~$\mu$s}) dan segera dihentikan oleh alarm \textit{one-shot} 30~ms tanpa memblokir program. Kedua, ping ke-4 menghasilkan pembacaan anomali 11,15~cm di tengah tiga pembacaan konsisten (193,21~cm, 193,30~cm, dan 193,31~cm). Jika sistem memakai rata-rata aritmetika atas keempat sampel valid, jarak keluaran meleset ke 147,74~cm dengan galat sebesar 45,51~cm. Penggunaan filter median menolak anomali ping ke-4 dan menjaga hasil di 193,25~cm, berselisih di bawah 0,1~cm dari nilai sebenarnya. Pada pengujian bangku tersebut, sensor diarahkan ke bidang berjarak sekitar 193~cm yang melampaui $H_{\text{tandon}} = 100\text{~cm}$, sehingga pembatas \texttt{constrain()} mengunci tinggi air pada 0,00~cm dari 90,0~cm (status \textit{KRITIS / HAMPIR KOSONG}).
+
+Dari pencatatan \texttt{esp\_timer\_get\_time()} pada Siklus~\#5, diperoleh durasi aktual fase aktif di dalam \texttt{setup()} sebesar 156,35~ms, total durasi aktif sejak inisialisasi boot ESP-IDF sebesar 170,38~ms, total empat jeda \textit{light-sleep} sebesar 240,65~ms, dan durasi \textit{deep-sleep} tepat 120~detik.
+
+\begin{table*}[!t]
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{5pt}
+\caption{Perbandingan Skenario Konsumsi Daya dan Estimasi Umur Baterai 2000~mAh}
+\label{tab:skenario}
+\centering
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Skenario Operasi (Baterai 2000~mAh)} & \textbf{$I_{\text{avg}}$ (mA)} & \textbf{Ideal (100\%)} & \textbf{Efektif (80\%)} & \textbf{Keterangan} \\
+\midrule
+1. Tanpa Sleep (\textit{Always Active}) & 34,3000 & 58,3~jam (2,4~hari) & 46,6~jam (1,9~hari) & Aktif terus-menerus pada 80~MHz \\
+2. \textit{Deep-Sleep} Saja (\texttt{delay(60)}) & 3,2065 & 623,7~jam (26,0~hari) & 499,0~jam (20,8~hari) & Jeda $4 \times 60\text{~ms}$ tetap di 34,30~mA \\
+\textbf{3. \textit{Deep-Sleep} + \textit{Light-Sleep} (Aktual)} & \textbf{3,1480} & \textbf{635,3~jam (26,5~hari)} & \textbf{508,3~jam (21,2~hari)} & \textbf{Hemat 90,82\% (10,9$\times$ lebih awet)} \\
+4. Sensitivitas (+150~ms \textit{ROM boot}) & 3,1868 & 627,6~jam (26,1~hari) & 502,1~jam (20,9~hari) & Pergeseran $< 1{,}3\%$ dari hasil aktual \\
+5. Proyeksi \textit{Bare} ESP32 + \textit{Power-Gating} & 0,1044 & 19.164,6~jam (798,5~hari) & 15.331,7~jam (638,8~hari) & $I_{\text{deep}} = 0{,}05\text{~mA}$, $I_{\text{light}} = 3{,}00\text{~mA}$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Hasil Pengukuran Arus dan Perhitungan Umur Baterai 2000~mAh}
+Hasil pengukuran arus seri dengan DT-830B dan durasi aktual Siklus~\#5 dirangkum pada Tabel~\ref{tab:arus}. Transisi dari fase aktif (34,30~mA) ke \textit{light-sleep} (5,05~mA) menurunkan konsumsi arus sebesar 85,3\%, sedangkan transisi ke \textit{deep-sleep} (3,10~mA) menurunkannya sebesar 91,0\%.
+
+Periode satu siklus penuh adalah penjumlahan durasi ketiga fase:
+\begin{equation}
+T_{\text{siklus}} = 0{,}17038 + 0{,}24065 + 120 = 120{,}41103\text{~s}.
+\label{eq:period}
+\end{equation}
+Arus rata-rata siklus ($I_{\text{avg}}$) dihitung sebagai total muatan dibagi periode siklus:
+\begin{equation}
+\begin{aligned}
+I_{\text{avg}} &= \frac{34{,}30\!\cdot\!0{,}17038 + 5{,}05\!\cdot\!0{,}24065 + 3{,}10\!\cdot\!120}{120{,}41103} \\
+&= \frac{5{,}8440 + 1{,}2153 + 372{,}0000}{120{,}41103} = 3{,}1480\text{~mA}.
+\end{aligned}
+\label{eq:iavg}
+\end{equation}
+Untuk baterai berkapasitas $C = 2000\text{~mAh}$, estimasi umur pakai ideal (100\%) dan umur pakai efektif (faktor 80\% atau 1600~mAh untuk memperhitungkan batas tegangan \textit{cut-off} dan \textit{self-discharge} baterai Li-Ion) adalah:
+\begin{equation}
+L_{\text{ideal}} = \frac{2000}{3{,}1480} = 635{,}3\text{~jam} \approx 26{,}5\text{~hari},
+\label{eq:life_ideal}
+\end{equation}
+\begin{equation}
+L_{\text{efektif}} = \frac{2000 \times 0{,}8}{3{,}1480} = 508{,}3\text{~jam} \approx 21{,}2\text{~hari}.
+\label{eq:life_eff}
+\end{equation}
+
+Perbandingan arus tiap fase dan estimasi umur baterai terhadap skenario pembanding ditampilkan pada Gambar~\ref{fig:daya} serta dirinci pada Tabel~\ref{tab:skenario}. Seluruh perhitungan telah diverifikasi melalui skrip otomatis \path{scripts/hitung_baterai.py} pada repositori proyek~\cite{repo}.
+
+\subsection{Analisis Arus Baseline dan Potensi Optimasi Perangkat Keras}
+Penerapan kombinasi \textit{light-sleep} dan \textit{deep-sleep} menurunkan arus rata-rata sebesar 90,82\% serta memperpanjang umur baterai hingga 10,9~kali lipat dibanding operasi aktif penuh. Apabila tambahan waktu \textit{ROM bootloader} sebelum \texttt{esp\_timer} berjalan diperhitungkan (+150~ms pada Skenario~4), $I_{\text{avg}}$ hanya bergeser 1,23\% menjadi 3,1868~mA (26,1~hari ideal), menandakan hasil perhitungan tidak sensitif terhadap variasi singkat waktu boot.
+
+Dari Tabel~\ref{tab:arus}, porsi energi fase \textit{deep-sleep} mencapai 98,14\% (372,0~mA$\cdot$s) dari total muatan siklus. Nilai arus tidur 3,10~mA masih berada di atas spesifikasi inti chip ESP32 ($\approx 10~\mu\text{A}$~\cite{esp32ds}) karena papan DevKit memiliki beban diam dari LED indikator daya, regulator linear AMS1117, dan chip jembatan USB-UART, ditambah arus siaga HC-SR04 sekitar 2~mA yang tersambung langsung ke rel 5,0~V.
+
+Kondisi arus dasar 3,10~mA tersebut membuat kontribusi penghematan \textit{light-sleep} terhadap Skenario~2 (hanya \textit{deep-sleep} dengan \texttt{delay(60)}) tampak kecil pada tingkat sistem DevKit (3,2065~mA menjadi 3,1480~mA). Namun pada jendela jeda 240,65~ms sendiri, \textit{light-sleep} memangkas muatan sebesar 7,039~mA$\cdot$s per siklus (turun 85,3\%). Begitu beban diam papan dihilangkan melalui modul ESP32 polos, regulator LDO berarus diam rendah, serta pemutusan daya HC-SR04 via saklar MOSFET pada \texttt{GPIO~25} (Skenario~5 dengan $I_{\text{deep}} = 0{,}05\text{~mA}$ dan $I_{\text{light}} = 3{,}00\text{~mA}$), peran \textit{light-sleep} menjadi dominan: arus rata-rata total turun 37,5\% dari 0,1669~mA (tanpa \textit{light-sleep}) menjadi 0,1044~mA, memperpanjang umur baterai 2000~mAh hingga 798,5~hari ideal atau 638,8~hari efektif.
+
+\section{Kesimpulan}
+Node sensor level air tandon berbasis ESP32 DevKit (\textit{Arduino-ESP32 Core 3.x}) dan HC-SR04 telah dirancang, diimplementasikan, serta diuji pada perangkat keras nyata. Pengukuran pulsa \textit{ECHO} berbasis \textit{hardware timer} 1~MHz dengan alarm \textit{one-shot} 30~ms dan filter median lima sampel menangani kegagalan \textit{timeout} maupun anomali pantulan 11,15~cm pada Siklus~\#5 dengan mempertahankan pembacaan di 193,25~cm.
+
+Pengukuran arus seri menggunakan multimeter DT-830B mencatat 34,30~mA pada fase aktif (170,38~ms), 5,05~mA pada \textit{light-sleep} antar-ping (240,65~ms), dan 3,10~mA pada \textit{deep-sleep} dua menit (120~s). Kombinasi kedua mode tidur tersebut menurunkan arus rata-rata menjadi 3,148~mA (penghematan 90,82\%) sehingga umur baterai 2000~mAh meningkat dari 2,4~hari menjadi 26,5~hari ideal atau 21,2~hari efektif. Untuk menembus ketahanan di atas satu tahun pada implementasi lapangan, pengembangan berikutnya diarahkan pada penggunaan modul ESP32 tanpa rangkaian DevKit, regulator LDO berarus diam mikroampere, serta pengaktifan fitur \textit{power-gating} HC-SR04 melalui saklar MOSFET pada \texttt{GPIO~25}.
+
+\begin{thebibliography}{4}
+
+\bibitem{hcsr04}
+ElecFreaks, \textit{Ultrasonic Ranging Module HC-SR04 Datasheet}, 2013.
+
+\bibitem{esp32ds}
+Espressif Systems, \textit{ESP32 Series Datasheet}, Versi 4.7, Shanghai, Tiongkok, 2024.
+
+\bibitem{arduino3x}
+Espressif Systems, \textit{Arduino-ESP32 Documentation (Core 3.x): General Purpose Timer and Sleep Modes}, 2024. [Daring]. Tersedia: \url{https://docs.espressif.com/projects/arduino-esp32/}
+
+\bibitem{repo}
+Y.~A. Hutajulu, \textit{FP-Embedded-Systems: Node Sensor Level Air Tandon Hemat Energi (ESP32 + HC-SR04)}, Repositori GitHub, 2026. [Daring]. Tersedia: \url{https://github.com/MoriMoriMor/FP-Embedded-Systems}
+
+\end{thebibliography}
+
+\end{document}
